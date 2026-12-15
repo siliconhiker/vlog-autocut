@@ -4,13 +4,13 @@
     "name": "siliconhiker"
   },
   "metadata": {
-    "description": "Claude Code skill that turns a folder of vlog / travel footage into a story-driven rough-cut draft for JianYing Pro (剪映专业版 11.6, macOS)."
+    "description": "Agent skill that turns travel, outdoor, or sports/training footage into a story-ordered rough-cut draft for JianYing Pro 11.6+ (macOS) — with pre-shoot scripts, local Markdown confirmation, fast-cut openings, GPX route overlays, split-screen/PiP, and Xiaohongshu covers."
   },
   "plugins": [
     {
       "name": "vlog-autocut",
       "source": "./",
-      "description": "Understand footage with Claude and local Whisper, write a story plan (hook / build-up / turn / climax / ending), lay the cut out item by item (live sound, visual segments, optional narration), beat-sync the parts without speech, and generate a JianYing draft with subtitles and BGM.",
+      "description": "Local-first video rough-cut workflow for JianYing Pro 11.6+ (macOS): understand footage via contact sheets and local Whisper, plan pre-shoot shooting scripts or story-driven edits (plus a sports/training vlog template), review via local Markdown, and generate multi-track drafts with beat-synced BGM, voice-over/subtitles, captions, fast-cut openings, GPX telemetry overlays, split-screen/PiP, and Xiaohongshu covers.",
       "strict": false
     }
   ]
