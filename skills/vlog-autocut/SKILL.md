@@ -103,7 +103,7 @@ description: >
 | 7 生成草稿 | `narrate.py --work W`（还有没确认的项会停下）→ 确认剪映已 ⌘Q 退出 → `build.py --work W --name <草稿名> --narration W/narration_track.json [--subs W/subtitles.json]` | `shots.csv`、`narration_track.json`、剪映草稿 + 自检 |
 | 7 之前 轨迹叠层 | 可选，有 GPX 轨迹时：`narrate.py` 落地后 `route.py --work W --check` → `--preview KM` → `route.py --work W`，`build.py` 加 `--route W/route_overlay.json`，见 `references/route.md` | `derived/ov_*.mov`、`route_overlay.json` |
 | 7 之前 HDR | 盘点时报了 `⚠ HDR 素材`（iPhone 拍的常见）就必须做：`narrate.py` 落地后 `sdr.py --work W`，把成片用到的 HDR 素材转成 SDR 副本；`build.py` 自动换用 | `derived/sdr/*.mp4`、`sdr.json` |
-| 7.5 封面 | 可选：**你挑图、写文案**，用户确认后 `cover.py …`，见「小红书封面」 | `<素材目录>/封面/*.png` |
+| 7.5 封面 | 可选：**你挑图、写文案**，用户确认后 `cover.py …`，见「封面」。接了个人网站时只出主图和字段，封面由网站画 | `<素材目录>/封面/cover.jpg` + `cover-*.png`（网站模式）或 `*小红书*.png` |
 | 7.6 标签 | 可选：**你来想** 10 个小红书话题标签，见「小红书话题标签」 | 回复里给用户 |
 | 7.7 发布文案 | 可选：**你来写** B 站简介和小红书正文，存成 `<素材目录>/发布文案.md`，见「发布文案」 | `发布文案.md` |
 | 8 发布 | 用户自己在剪映里再加自己的东西（调色、改字幕、花字……），或直接导出成片发小红书、B 站；你不做 | 成片 |
@@ -250,9 +250,21 @@ Whisper 会在风声、安静画面上幻听，最常见的是把 `--context` �
 - 转场、特效、滤镜、片头片尾由 build 写进草稿（见 `references/narration.md`「转场与特效」）；升级 pyJianYingDraft 后重跑 `fx_catalog.py`。
   最前面是快切开场时不加片头动画。
 
-## 小红书封面（可选）
+## 封面（可选）
 
-用户要封面时做，或草稿交付后问一句要不要。脚本只截帧和拼图，挑图和文案是你的活：
+用户要封面时做，或草稿交付后问一句要不要。挑图和文案是你的活，脚本只截帧。
+
+**接了个人网站（网站模式）**：`--site <网站仓库>` 给一次就记住（`~/.config/vlog-autocut/site.json`），之后 `cover.py` 和 `training.py --cover` 都走这条路。
+工作流**只出素材，不自己画封面**，封面风格只有网站那一套，发到小红书、B 站的封面就是网站封面换个框：
+
+1. 挑一帧主图（规则同下面第 1 条，只要一张，不要小图和角标），写标题、副标题，有数据就写 `--metrics "环岛 32 km · 4 h"`，属于网站上的系列写 `--series vlog`。
+   主体偏在一边时给 `--focus "35% 50%"`（裁切时保留哪里）。
+2. 给用户看选的帧和文案，确认后：`cover.py --work W --hero c018@3.7 --title 枸杞岛骑行 --sub 因祸得福 --series vlog`
+3. 出来的东西在 `<素材目录>/封面/`：`cover.jpg`（主图原图）、`cover.md`（字段）、网站画的 `cover-site.png`（4:3）、`cover-xhs.png`（小红书，比例跟成片走）、`cover-bili.png`（16:9）。
+   剪映草稿首页封面自动换成 `cover-xhs.png`。网站画 PNG 要用本机 Chrome。
+4. Read `cover-xhs.png` 自查，再把路径给用户。归档（第 9 步）时 `cover.jpg` 和这些字段一起写进 logbook，网站文章用同一张图。
+
+**没接网站（拼图模式）**，或这次加了 `--no-site`：主图加小图拼成一张小红书封面，步骤如下。
 
 1. **挑图**：主图从钩子 / 高潮镜头里选一帧最清楚、一眼看得出这期在讲什么的（看联系表，秒数用 `frames.csv` 里没标 bad 的）；
    再从故事里挑 0–3 张能概括转折的小图，按故事顺序排（起因在前，结果在后）。用户给了照片就用照片。

@@ -59,6 +59,8 @@
 
 训练片的小红书封面用 `training.py --cover`，不用 `cover.py`：信息从 `training.json` 来，**至少有日期、场地、训练内容**（用户要求）。
 
+接了个人网站时（见 SKILL.md「封面」），`training.py --cover` 也只出主图，日期、场地和每段训练内容写成封面上的数据，由网站画（`--focus` 指定裁切保留哪里，`--no-site` 临时出下面这种）。没接网站时出下面的版式。
+
 ```
 uv run --script training.py --work W --cover c005@4.5 [--ratio auto|4:3|3:4] [--replace]
 ```

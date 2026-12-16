@@ -16,3 +16,10 @@ def fake_jianying_app(tmp_path, monkeypatch):
     with open(app / "Contents" / "Info.plist", "wb") as f:
         plistlib.dump({"CFBundleShortVersionString": "11.6.0"}, f)
     monkeypatch.setattr(common, "JIANYING_APP", str(app))
+
+
+@pytest.fixture(autouse=True)
+def no_site_config(tmp_path, monkeypatch):
+    """测试不读本机记下的个人网站路径（~/.config/vlog-autocut/site.json）：默认走拼图封面。"""
+    import cover
+    monkeypatch.setattr(cover, "SITE_CONFIG", str(tmp_path / "cfg" / "site.json"))
