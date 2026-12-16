@@ -1,0 +1,203 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""第 9 步 归档（可选）：发布以后，把这一期留下的文字和小文件拷进一个「行记档案」（logbook）目录
+
+视频、剪映草稿和 _autocut 中间文件都很大，过几个月就删了；真正值得留的是这一期讲了什么：拍摄脚本、旁白稿、
+每段素材的画面描述、训练数据、轨迹、封面和发布链接。归档后它们按日期放在一个文件夹里，一期几十 KB，
+可以放进 git 仓库、Obsidian 库或 iCloud，以后的自己或个人 Agent（饮食训练计划、选题）直接读。
+
+  <logbook>/<年>/<发布日期>-<slug>/
+    index.md            元数据（frontmatter）+ 留给你自己写的三节：发生了什么 / 当时的状态 / 下次怎么做
+    拍摄脚本.md  旁白稿.md  footage_brief.md   有就拷
+    training.json       训练题材有就拷
+    track.gpx           素材目录里的轨迹（route.json 指定的，或唯一的 .gpx）
+    cover.png           <素材目录>/封面/ 里最新的一张
+
+用法:
+  uv run --script archive.py --work W --logbook ~/notes/logbook --slug biaoyi-line --date 2026-12-06 \\
+      --bilibili BV1AQCgzhE3D [--xhs <小红书链接>] [--title 标题] [--places 标毅线] [--check]
+  --logbook 给一次就记住（~/.config/vlog-autocut/archive.json）。--check 只列出会写什么，不写文件。
+
+规矩：index.md 已经存在时只补空着的链接字段（bilibili / xiaohongshu），不改用户写过的任何内容；
+拷过去的文件是从 JSON 生成的，内容变了就覆盖并列出来。
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import shutil
+import sys
+
+from common import load_json, read_csv
+
+CONFIG = os.path.expanduser("~/.config/vlog-autocut/archive.json")
+TEXT_FILES = ("拍摄脚本.md", "旁白稿.md")
+LINK_FIELDS = ("bilibili", "xiaohongshu")
+
+
+def find_gpx(work):
+    """route.json 里写了 gpx 就用它，否则用素材目录里唯一的 .gpx；找不到或不唯一返回 None。"""
+    cfg = load_json(os.path.join(work, "route.json"), default={}, kind=dict)
+    if cfg.get("gpx"):
+        p = os.path.expanduser(cfg["gpx"])
+        return p if os.path.exists(p) else None
+    found = sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(work)), "*.gpx")))
+    return found[0] if len(found) == 1 else None
+
+
+def find_cover(work):
+    covers = [p for ext in ("png", "jpg", "jpeg") for p in
+              glob.glob(os.path.join(os.path.dirname(os.path.abspath(work)), "封面", f"*.{ext}"))]
+    return max(covers, key=os.path.getmtime) if covers else None
+
+
+def shot_range(work):
+    """素材的拍摄日期范围（inventory.csv 的 shot_time），如 2026-12-05 或 2026-12-05 – 12-06。"""
+    p = os.path.join(work, "inventory.csv")
+    if not os.path.exists(p):
+        return ""
+    days = sorted({r.get("shot_time", "")[:10] for r in read_csv(p) if re.match(r"\d{4}-\d\d-\d\d", r.get("shot_time", ""))})
+    if not days:
+        return ""
+    return days[0] if days[0] == days[-1] else f"{days[0]} – {days[-1][5:]}"
+
+
+def sources(work):
+    """要拷的文件：{目标文件名: 源路径}，只列存在的。"""
+    state = load_json(os.path.join(work, "sync_state.json"), default={}, kind=dict)
+    md_dir = state.get("md_dir") or os.path.dirname(os.path.abspath(work))
+    out = {}
+    for name in TEXT_FILES:
+        p = os.path.join(md_dir, name)
+        if os.path.exists(p):
+            out[name] = p
+    for name in ("footage_brief.md", "training.json"):
+        p = os.path.join(work, name)
+        if os.path.exists(p):
+            out[name] = p
+    gpx = find_gpx(work)
+    if gpx:
+        out["track.gpx"] = gpx
+    cover = find_cover(work)
+    if cover:
+        out["cover" + os.path.splitext(cover)[1].lower()] = cover
+    return out
+
+
+def fm_value(v):
+    v = str(v or "").replace("\n", " ").strip()
+    return f'"{v}"' if v == "" or v[0] in "\"'#[{&*!|>%@`" or ": " in v or v.endswith(":") else v
+
+
+def new_index(work, a):
+    meta = load_json(os.path.join(work, "shoot_plan.json"), default={}, kind=dict).get("meta", {})
+    tr = load_json(os.path.join(work, "training.json"), default={}, kind=dict)
+    title = a.title or meta.get("title") or tr.get("title") or a.slug
+    fields = [
+        ("date", a.date), ("title", title), ("kind", "vlog"),
+        ("bilibili", a.bilibili or ""), ("xiaohongshu", a.xhs or ""),
+        ("shot", shot_range(work)), ("theme", meta.get("theme", "")),
+        ("places", a.places or ""), ("gear", ""), ("chips", ""),
+        ("training", tr.get("title", "")), ("footage", os.path.dirname(os.path.abspath(work))),
+    ]
+    head = "\n".join(f"{k}: {fm_value(v)}" for k, v in fields)
+    intent = f"\n导演意图：{meta['intent']}\n" if meta.get("intent") else ""
+    return (f"---\n{head}\n---\n{intent}\n## 发生了什么\n\n〔待补〕\n\n## 当时的状态\n\n〔待补〕\n\n"
+            f"## 下次怎么做\n\n〔待补〕\n")
+
+
+def fill_links(text, a):
+    """已有的 index.md：只把空着的链接字段补上。返回 (新文本, 补了哪些)。"""
+    filled = []
+    for key, val in (("bilibili", a.bilibili), ("xiaohongshu", a.xhs)):
+        if not val:
+            continue
+        pat = re.compile(rf'^{key}:[ \t]*(""|\'\')?[ \t]*$', re.M)
+        if pat.search(text):
+            text = pat.sub(f"{key}: {fm_value(val)}", text, count=1)
+            filled.append(key)
+    return text, filled
+
+
+def same(a, b):
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        return fa.read() == fb.read()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="发布后把这一期的文字和小文件归档到 logbook")
+    ap.add_argument("--work", required=True, help="工作目录 W（<素材目录>/_autocut）")
+    ap.add_argument("--logbook", help="行记档案根目录（给一次就记住）")
+    ap.add_argument("--slug", required=True, help="这一期的英文短名，如 biaoyi-line")
+    ap.add_argument("--date", required=True, help="发布日期 YYYY-MM-DD")
+    ap.add_argument("--title")
+    ap.add_argument("--bilibili", help="BV 号或链接")
+    ap.add_argument("--xhs", help="小红书链接")
+    ap.add_argument("--places", help="地点 id，逗号分隔（个人网站看板用，可不写）")
+    ap.add_argument("--check", action="store_true", help="只列出会写什么")
+    a = ap.parse_args(argv)
+
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", a.date):
+        sys.exit(f"--date 要写成 YYYY-MM-DD：{a.date}")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.slug):
+        sys.exit(f"--slug 只用小写字母、数字和 -：{a.slug}")
+    if a.bilibili:
+        m = re.search(r"BV[0-9A-Za-z]{10}", a.bilibili)
+        a.bilibili = m.group(0) if m else a.bilibili
+    work = os.path.abspath(os.path.expanduser(a.work))
+    if not os.path.isdir(work):
+        sys.exit(f"没有工作目录 {work}")
+
+    cfg = load_json(CONFIG, default={}, kind=dict)
+    root = os.path.expanduser(a.logbook or cfg.get("logbook") or "")
+    if not root:
+        sys.exit("第一次用要给 --logbook（行记档案放哪），之后会记住")
+    root = os.path.abspath(root)
+    entry = os.path.join(root, a.date[:4], f"{a.date}-{a.slug}")
+    index = os.path.join(entry, "index.md")
+    actions = []
+
+    if os.path.exists(index):
+        with open(index, encoding="utf-8") as f:
+            old = f.read()
+        new, filled = fill_links(old, a)
+        if filled:
+            actions.append(("index", f"index.md 补上 {'、'.join(filled)}", new))
+    else:
+        actions.append(("index", "新建 index.md", new_index(work, a)))
+    for name, src in sources(work).items():
+        dst = os.path.join(entry, name)
+        if not os.path.exists(dst):
+            actions.append(("copy", f"拷入 {name}  ← {src}", (src, dst)))
+        elif not same(src, dst):
+            actions.append(("copy", f"更新 {name}  ← {src}", (src, dst)))
+
+    print(f"归档到 {entry}")
+    if not actions:
+        print("  没有变化")
+    for _, msg, _ in actions:
+        print(f"  {msg}")
+    if a.check:
+        return 0
+
+    os.makedirs(entry, exist_ok=True)
+    for kind, _, payload in actions:
+        if kind == "index":
+            with open(index, "w", encoding="utf-8") as f:
+                f.write(payload)
+        else:
+            shutil.copy2(*payload)
+    if a.logbook:
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        cfg["logbook"] = root
+        with open(CONFIG, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    print("  index.md 里「发生了什么 / 当时的状态 / 下次怎么做」三节留给用户自己写")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
