@@ -13,7 +13,8 @@
     拍摄脚本.md  旁白稿.md  footage_brief.md   有就拷
     training.json       训练题材有就拷
     track.gpx           素材目录里的轨迹（route.json 指定的，或唯一的 .gpx）
-    cover.png           <素材目录>/封面/ 里最新的一张
+    cover.jpg           cover.py 网站模式截的主图（index.md 里带 cover_* 字段，网站按它画封面）；
+                        没用网站模式时是 <素材目录>/封面/ 里最新的一张图
 
 用法:
   uv run --script archive.py --work W --logbook ~/notes/logbook --slug biaoyi-line --date 2026-12-06 \\
@@ -82,10 +83,42 @@ def sources(work):
     gpx = find_gpx(work)
     if gpx:
         out["track.gpx"] = gpx
-    cover = find_cover(work)
-    if cover:
-        out["cover" + os.path.splitext(cover)[1].lower()] = cover
+    site_still = os.path.join(os.path.dirname(os.path.abspath(work)), "封面", "cover.jpg")
+    if os.path.exists(site_still):            # cover.py 网站模式：归档主图本身，封面由网站按字段画
+        out["cover.jpg"] = site_still
+    else:
+        cover = find_cover(work)
+        if cover:
+            out["cover" + os.path.splitext(cover)[1].lower()] = cover
     return out
+
+
+COVER_KEYS = ("cover", "cover_focus", "cover_title", "cover_metrics", "cover_xhs")
+
+
+def cover_fields(work):
+    """cover.py 网站模式写的 封面/cover.md → 要写进 index.md 的封面字段（标题改名叫 cover_title）。"""
+    p = os.path.join(os.path.dirname(os.path.abspath(work)), "封面", "cover.md")
+    if not os.path.exists(p):
+        return []
+    with open(p, encoding="utf-8") as f:
+        m = re.match(r"^---\n(.*?)\n---", f.read(), re.S)
+    fm = dict(ln.split(": ", 1) for ln in (m.group(1).splitlines() if m else []) if ": " in ln)
+    fm["cover_title"] = fm.pop("title", "")
+    return [(k, fm[k].strip('"')) for k in COVER_KEYS if fm.get(k, "").strip('"')]
+
+
+def add_cover_fields(text, fields):
+    """已有的 index.md：frontmatter 里还没有的封面字段补在末尾，写过的不动。返回 (新文本, 补了哪些)。"""
+    m = re.match(r"^---\n(.*?)\n---", text, re.S)
+    if not m:
+        return text, []
+    have = {ln.split(":", 1)[0].strip() for ln in m.group(1).splitlines()}
+    add = [(k, v) for k, v in fields if k not in have]
+    if not add:
+        return text, []
+    head = m.group(1) + "\n" + "\n".join(f"{k}: {fm_value(v)}" for k, v in add)
+    return f"---\n{head}\n---" + text[m.end():], [k for k, _ in add]
 
 
 def fm_value(v):
@@ -103,7 +136,7 @@ def new_index(work, a):
         ("shot", shot_range(work)), ("theme", meta.get("theme", "")),
         ("places", a.places or ""), ("gear", ""), ("chips", ""),
         ("training", tr.get("title", "")), ("footage", os.path.dirname(os.path.abspath(work))),
-    ]
+    ] + cover_fields(work)
     # 没有值的字段不写；链接字段留空，等以后 fill_links 回填
     head = "\n".join(f"{k}: {fm_value(v)}" for k, v in fields if v or k in LINK_FIELDS)
     intent = f"\n导演意图：{meta['intent']}\n" if meta.get("intent") else ""
@@ -178,6 +211,8 @@ def main(argv=None):
         with open(index, encoding="utf-8") as f:
             old = f.read()
         new, filled = fill_links(old, a)
+        new, covered = add_cover_fields(new, cover_fields(work))
+        filled += covered
         if filled:
             actions.append(("index", f"index.md 补上 {'、'.join(filled)}", new))
     else:

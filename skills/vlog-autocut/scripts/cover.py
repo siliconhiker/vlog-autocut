@@ -2,7 +2,19 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow"]
 # ///
-"""第 6.5 步 小红书封面：主图 + 标题 + 副标题 + 0–3 张小图 → 一张 PNG
+"""第 7.5 步 封面。两种出法：
+
+  接了个人网站（--site 给一次就记住）：这里只出素材，封面由网站统一画。
+    截主图存成 <素材目录>/封面/cover.jpg，标题、焦点、数据写进 封面/cover.md，
+    再调网站的 scripts/covers.py 出 cover-site / cover-xhs / cover-bili 三张 PNG（和网站上那张一样）。
+    归档（archive.py）时 cover.jpg 和这些字段一起进 logbook，网站文章用同一张图。
+  没接网站：下面这套小红书拼图（主图 + 标题 + 副标题 + 0–3 张小图 → 一张 PNG）。
+
+网站模式用法: uv run --script cover.py --work W --hero c018@4.2 --title 枸杞岛骑行 [--sub 因祸得福]
+        [--focus "50% 40%"] [--metrics "环岛 32 km · 4 h"] [--site ~/Developer/selfhosted/siliconhikerWeb] [--replace]
+  --no-site 临时不用网站，出下面的拼图。
+
+拼图模式（没接网站时）:
 
 用法: uv run --script cover.py --work W --hero c018@4.2 --title 枸杞岛骑行 [--sub 因祸得福]
         [--thumb c027@3:祸 --thumb c060@8 --thumb 日落.jpg:福] [--tag Vlog]
@@ -19,6 +31,7 @@
 """
 import argparse
 import io
+import json
 import os
 import re
 import subprocess
@@ -274,8 +287,69 @@ def load_image(item, rotate):
         raise SystemExit(f"读不了图片 {item['path']}：{e}")
 
 
+# ---------------- 网站模式：只出素材，封面由个人网站统一画 ----------------
+SITE_CONFIG = os.path.expanduser("~/.config/vlog-autocut/site.json")
+SITE_RENDERER = os.path.join("scripts", "covers.py")
+
+
+def site_root(arg=None, no_site=False):
+    """个人网站仓库的路径：--site 给了就用它并记住；否则读记下的；都没有返回 None（走拼图）。"""
+    if no_site:
+        return None
+    if arg:
+        root = os.path.abspath(os.path.expanduser(arg))
+        if not os.path.isfile(os.path.join(root, SITE_RENDERER)):
+            raise SystemExit(f"{root} 里没有 {SITE_RENDERER}：--site 要指到个人网站仓库的根目录")
+        os.makedirs(os.path.dirname(SITE_CONFIG), exist_ok=True)
+        with open(SITE_CONFIG, "w", encoding="utf-8") as f:
+            json.dump({"site": root}, f, ensure_ascii=False)
+        return root
+    root = load_json(SITE_CONFIG, default={}, kind=dict).get("site", "")
+    return root if root and os.path.isfile(os.path.join(root, SITE_RENDERER)) else None
+
+
+def footage_root(work):
+    """素材目录：_autocut 的上一级（work 是 _autocut 里的派生目录时往上找）。"""
+    parts = os.path.abspath(work).split(os.sep)
+    return os.sep.join(parts[:parts.index("_autocut")]) if "_autocut" in parts else os.path.dirname(os.path.abspath(work))
+
+
+def fm_line(k, v):
+    v = str(v).replace("\n", " ").strip()
+    return f'{k}: "{v}"' if not v or v[0] in "\"'#[{&*!|>%@`" or ": " in v or v.endswith(":") else f"{k}: {v}"
+
+
+def site_cover(work, hero_img, site, title, sub="", focus="50% 50%", ratio="4:3", metrics="",
+               replace=False, extra=None):
+    """主图（PIL）→ 封面/cover.jpg + 封面/cover.md，再让网站画三张 PNG。返回小红书那张的路径。"""
+    from datetime import date
+    out_dir = os.path.join(footage_root(work), "封面")
+    still, md = os.path.join(out_dir, "cover.jpg"), os.path.join(out_dir, "cover.md")
+    if os.path.exists(still) and not replace:
+        raise SystemExit(f"{still} 已经存在：要换主图加 --replace")
+    os.makedirs(out_dir, exist_ok=True)
+    hero_img.convert("RGB").save(still, quality=92)          # 截帧本来就没有 EXIF；照片也不带出去
+    fields = [("title", f"{title}：{sub}" if sub else title), ("date", date.today().isoformat()),
+              ("kind", "vlog"), ("section", "trail"), ("cover", "./cover.jpg"), ("cover_focus", focus),
+              ("cover_xhs", ratio)]
+    if metrics:
+        fields.append(("cover_metrics", metrics))
+    fields += list((extra or {}).items())
+    with open(md, "w", encoding="utf-8") as f:
+        f.write("---\n" + "\n".join(fm_line(k, v) for k, v in fields) + "\n---\n")
+    r = subprocess.run(["python3", os.path.join(site, SITE_RENDERER), md, "--out", out_dir, "--png"],
+                       capture_output=True, text=True)
+    print(r.stdout.strip())
+    if r.returncode != 0:
+        raise SystemExit(f"网站封面没画出来：{r.stderr.strip() or r.stdout.strip()}")
+    xhs = os.path.join(out_dir, "cover-xhs.png")
+    if not os.path.exists(xhs):
+        raise SystemExit(f"网站封面没截出 PNG（{xhs}）：看上面的输出，多半是找不到 Chrome")
+    return xhs
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="小红书封面：主图 + 标题 + 副标题 + 0–3 张小图")
+    ap = argparse.ArgumentParser(description="封面：接了个人网站时只出素材由网站画；没接时出小红书拼图")
     ap.add_argument("--work", required=True, help="工作目录；调过色的片子指到派生目录（如 W/_build_lut）")
     ap.add_argument("--hero", required=True, help="主图：素材@秒数，或图片文件")
     ap.add_argument("--thumb", action="append", default=[], help="小图，可重复，最多 3 张；后面可跟 :角标")
@@ -286,7 +360,28 @@ def main(argv=None):
     ap.add_argument("--font", default=DEFAULT_FONT, help="字体文件（ttf / otf / ttc）")
     ap.add_argument("--out")
     ap.add_argument("--replace", action="store_true", help="覆盖已有的同名文件")
+    ap.add_argument("--site", help="个人网站仓库根目录（有 scripts/covers.py）；给一次就记住")
+    ap.add_argument("--no-site", action="store_true", help="这次不用网站，出小红书拼图")
+    ap.add_argument("--focus", default="50% 50%", help="网站模式：裁切时保留主图的哪里（横向% 纵向%）")
+    ap.add_argument("--metrics", default="", help="网站模式：封面上的几个数据，用 · 隔开")
+    ap.add_argument("--series", default="", help="网站模式：网站上的系列 id（如 vlog），封面角上会写系列名")
     args = ap.parse_args(argv)
+
+    site = site_root(args.site, args.no_site)
+    if site:
+        if args.thumb or args.tag:
+            print("⚠ 网站封面只用一张主图：--thumb / --tag 不用了（要拼图加 --no-site）")
+        inv_path = os.path.join(args.work, "inventory.csv")
+        inv = {r["clip_id"]: r for r in read_csv(inv_path)} if os.path.exists(inv_path) else {}
+        orientation = load_json(os.path.join(args.work, "orientation.json"), default={}, kind=dict)
+        rotate = {c: d.get("rotate", 0) for c, d in orientation.get("clips", {}).items()}
+        hero = load_image(parse_image(args.hero, inv, False), rotate)
+        ratio = resolve_ratio(args.ratio, args.work, inv)
+        out = site_cover(args.work, hero, site, args.title, args.sub, args.focus, ratio, args.metrics, args.replace,
+                         {"series": args.series} if args.series else None)
+        print(f"封面已生成（网站同款）：{out}")
+        print(update_draft_cover(args.work, out))
+        return
 
     if len(args.thumb) > MAX_THUMBS:
         raise SystemExit(f"小图最多 {MAX_THUMBS} 张，现在给了 {len(args.thumb)} 张")

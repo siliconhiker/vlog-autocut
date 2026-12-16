@@ -434,6 +434,9 @@ def main(argv=None):
     ap.add_argument("--cover", metavar="素材@秒", help="出训练封面：主图（素材@秒，或图片文件路径）")
     ap.add_argument("--ratio", choices=("auto", "4:3", "3:4"), default="auto", help="封面比例，auto 跟成片走")
     ap.add_argument("--replace", action="store_true", help="封面同名文件已存在时覆盖")
+    ap.add_argument("--site", help="个人网站仓库根目录：接了就由网站画封面（见 cover.py）")
+    ap.add_argument("--no-site", action="store_true", help="这次不用网站，出原来的训练封面")
+    ap.add_argument("--focus", default="50% 50%", help="网站封面：裁切时保留主图的哪里")
     args = ap.parse_args(argv)
     W = os.path.abspath(args.work)
     cfg = load_json(os.path.join(W, "training.json"), default=None)
@@ -476,6 +479,16 @@ def main(argv=None):
         rot = {c: d_.get("rotate", 0) for c, d_ in
                load_json(os.path.join(W, "orientation.json"), default={}, kind=dict).get("clips", {}).items()}
         ratio = xhs.resolve_ratio(args.ratio, W, inv)
+        site = xhs.site_root(args.site, args.no_site)
+        if site:   # 接了个人网站：封面由网站统一画，日期、场地、训练内容写成封面上的数据
+            metrics = " · ".join(x for x in (cfg.get("date"), cfg.get("venue"),
+                                             *(f"{sg['label']} {seg_text(sg)}" for sg in cfg["plan"])) if x)
+            out = xhs.site_cover(W, xhs.load_image(hero_spec, rot), site,
+                                 cfg["title"], SPORTS[cfg.get("sport", "run")] + "训练", args.focus, ratio,
+                                 metrics, args.replace)
+            print(f"训练封面（网站同款）：{out}")
+            print(xhs.update_draft_cover(W, out))
+            return
         safe = re.sub(r"[/:]", " ", cfg["title"]).strip()
         out = os.path.join(folder, "封面", f"{safe}-训练封面-小红书{ratio.replace(':', 'x')}.png")
         if os.path.exists(out) and not args.replace:

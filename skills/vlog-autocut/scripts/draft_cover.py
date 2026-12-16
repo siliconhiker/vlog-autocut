@@ -34,9 +34,12 @@ MAX_W = 1920
 
 
 def find_cover_image(footage_dir, landscape=True):
-    """素材目录的「封面」文件夹里挑一张：名字带 4x3 / 3x4 的优先取和成片方向一致的，再取最新的；没有返回 None。"""
+    """素材目录的「封面」文件夹里挑一张：网站画的 cover-xhs.png 最新时用它；否则名字带 4x3 / 3x4 的优先取和成片方向一致的，再取最新的；没有返回 None。"""
     d = os.path.join(footage_dir, "封面")
     files = [f for ext in ("png", "jpg", "jpeg", "PNG", "JPG") for f in glob.glob(os.path.join(d, f"*小红书*.{ext}"))]
+    site = os.path.join(d, "cover-xhs.png")      # 网站画的封面（cover.py 网站模式），比例已经跟成片走
+    if os.path.exists(site) and all(os.path.getmtime(site) >= os.path.getmtime(f) for f in files):
+        return site
     if not files:
         return None
     want, other = ("4x3", "3x4") if landscape else ("3x4", "4x3")
