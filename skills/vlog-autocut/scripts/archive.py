@@ -104,7 +104,8 @@ def new_index(work, a):
         ("places", a.places or ""), ("gear", ""), ("chips", ""),
         ("training", tr.get("title", "")), ("footage", os.path.dirname(os.path.abspath(work))),
     ]
-    head = "\n".join(f"{k}: {fm_value(v)}" for k, v in fields)
+    # 没有值的字段不写；链接字段留空，等以后 fill_links 回填
+    head = "\n".join(f"{k}: {fm_value(v)}" for k, v in fields if v or k in LINK_FIELDS)
     intent = f"\n导演意图：{meta['intent']}\n" if meta.get("intent") else ""
     copy = publish_copy(work)
     body = f"\n{copy}\n" if copy else ""
