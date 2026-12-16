@@ -43,17 +43,27 @@ def test_archive_creates_entry_with_metadata_and_files(episode):
     assert "shot: 2026-12-05 – 12-06" in idx
     assert "training: 越野 18KM" in idx
     assert "导演意图：一车人走完毕业线" in idx
-    assert "## 下次怎么做" in idx
+    assert "〔待补〕" not in idx
+
+
+def test_archive_puts_publish_copy_into_index(episode):
+    w, lb = episode
+    (w.parent / "发布文案.md").write_text("## B 站简介\n\n老和云起到吴山大观\n", encoding="utf-8")
+    assert run(w, lb) == 0
+    entry = lb / "2026" / "2026-12-06-biaoyi-line"
+    idx = (entry / "index.md").read_text(encoding="utf-8")
+    assert "## B 站简介\n\n老和云起到吴山大观" in idx
+    assert not (entry / "发布文案.md").exists()
 
 
 def test_archive_keeps_user_text_and_only_fills_empty_links(episode):
     w, lb = episode
     run(w, lb)
     idx = lb / "2026" / "2026-12-06-biaoyi-line" / "index.md"
-    idx.write_text(idx.read_text(encoding="utf-8").replace("〔待补〕", "我写的复盘", 1), encoding="utf-8")
+    idx.write_text(idx.read_text(encoding="utf-8") + "\n我改过的简介\n", encoding="utf-8")
     run(w, lb, "--xhs", "https://www.xiaohongshu.com/explore/abc", "--bilibili", "BV1AQCgzhE3D")
     text = idx.read_text(encoding="utf-8")
-    assert "我写的复盘" in text
+    assert "我改过的简介" in text
     assert "xiaohongshu: https://www.xiaohongshu.com/explore/abc" in text
     assert "bilibili: BV1AQCgzhE3D" in text
 
