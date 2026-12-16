@@ -9,7 +9,7 @@
 可以放进 git 仓库、Obsidian 库或 iCloud，以后的自己或个人 Agent（饮食训练计划、选题）直接读。
 
   <logbook>/<年>/<发布日期>-<slug>/
-    index.md            元数据（frontmatter）+ 留给你自己写的三节：发生了什么 / 当时的状态 / 下次怎么做
+    index.md            元数据（frontmatter）+ 正文：发布文案.md 的原文（B 站简介、小红书正文）
     拍摄脚本.md  旁白稿.md  footage_brief.md   有就拷
     training.json       训练题材有就拷
     track.gpx           素材目录里的轨迹（route.json 指定的，或唯一的 .gpx）
@@ -35,6 +35,7 @@ from common import load_json, read_csv
 
 CONFIG = os.path.expanduser("~/.config/vlog-autocut/archive.json")
 TEXT_FILES = ("拍摄脚本.md", "旁白稿.md")
+PUBLISH_COPY = "发布文案.md"  # 写进 index.md 正文，不另拷
 LINK_FIELDS = ("bilibili", "xiaohongshu")
 
 
@@ -105,8 +106,20 @@ def new_index(work, a):
     ]
     head = "\n".join(f"{k}: {fm_value(v)}" for k, v in fields)
     intent = f"\n导演意图：{meta['intent']}\n" if meta.get("intent") else ""
-    return (f"---\n{head}\n---\n{intent}\n## 发生了什么\n\n〔待补〕\n\n## 当时的状态\n\n〔待补〕\n\n"
-            f"## 下次怎么做\n\n〔待补〕\n")
+    copy = publish_copy(work)
+    body = f"\n{copy}\n" if copy else ""
+    return f"---\n{head}\n---\n{intent}{body}"
+
+
+def publish_copy(work):
+    """<素材目录>/发布文案.md 的全文（平台上发的就是它的原样或裁剪）；没有返回空串。"""
+    state = load_json(os.path.join(work, "sync_state.json"), default={}, kind=dict)
+    md_dir = state.get("md_dir") or os.path.dirname(os.path.abspath(work))
+    p = os.path.join(md_dir, PUBLISH_COPY)
+    if not os.path.exists(p):
+        return ""
+    with open(p, encoding="utf-8") as f:
+        return f.read().strip()
 
 
 def fill_links(text, a):
@@ -195,7 +208,8 @@ def main(argv=None):
         cfg["logbook"] = root
         with open(CONFIG, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
-    print("  index.md 里「发生了什么 / 当时的状态 / 下次怎么做」三节留给用户自己写")
+    if not publish_copy(work):
+        print(f"  没有 {PUBLISH_COPY}：把平台上发的文字补进 index.md 正文")
     return 0
 
 
