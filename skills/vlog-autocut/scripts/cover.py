@@ -362,7 +362,7 @@ def main(argv=None):
     ap.add_argument("--replace", action="store_true", help="覆盖已有的同名文件")
     ap.add_argument("--site", help="个人网站仓库根目录（有 scripts/covers.py）；给一次就记住")
     ap.add_argument("--no-site", action="store_true", help="这次不用网站，出小红书拼图")
-    ap.add_argument("--focus", default="50% 50%", help="网站模式：裁切时保留主图的哪里（横向% 纵向%）")
+    ap.add_argument("--focus", default="50% 50%", help="网站模式：裁切时保留主图的哪里（横向%% 纵向%%，默认正中）")
     ap.add_argument("--metrics", default="", help="网站模式：封面上的几个数据，用 · 隔开")
     ap.add_argument("--series", default="", help="网站模式：网站上的系列 id（如 vlog），封面角上会写系列名")
     args = ap.parse_args(argv)
