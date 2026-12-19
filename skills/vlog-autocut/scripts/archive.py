@@ -20,8 +20,11 @@
   uv run --script archive.py --work W --logbook ~/notes/logbook --slug biaoyi-line --date 2026-12-06 \\
       --bilibili BV1AQCgzhE3D [--xhs <小红书链接>] [--title 标题] [--places 标毅线] [--check]
   --logbook 给一次就记住（~/.config/vlog-autocut/archive.json）。--check 只列出会写什么，不写文件。
+  --post <文章 slug>：这一期另有一篇文章做母本（比如个人网站上的路书）。记录里只写 post: <slug>，
+  不写平台链接；给了 --bilibili / --xhs 就提示把它们填到那篇文章里，一条链接只留在一个地方。
 
-规矩：index.md 已经存在时只补空着的链接字段（bilibili / xiaohongshu），不改用户写过的任何内容；
+规矩：index.md 已经存在时只补空着的链接字段（bilibili / xiaohongshu；给了 --post 就只补 post: 并去掉空着的链接占位），
+不改用户写过的任何内容；
 拷过去的文件是从 JSON 生成的，内容变了就覆盖并列出来。
 """
 import argparse
@@ -132,7 +135,7 @@ def new_index(work, a):
     title = a.title or meta.get("title") or tr.get("title") or a.slug
     fields = [
         ("date", a.date), ("title", title), ("kind", "vlog"),
-        ("bilibili", a.bilibili or ""), ("xiaohongshu", a.xhs or ""),
+        *([("post", a.post)] if a.post else [("bilibili", a.bilibili or ""), ("xiaohongshu", a.xhs or "")]),
         ("shot", shot_range(work)), ("theme", meta.get("theme", "")),
         ("places", a.places or ""), ("gear", ""), ("chips", ""),
         ("training", tr.get("title", "")), ("footage", os.path.dirname(os.path.abspath(work))),
@@ -159,6 +162,8 @@ def publish_copy(work):
 def fill_links(text, a):
     """已有的 index.md：只把空着的链接字段补上。返回 (新文本, 补了哪些)。"""
     filled = []
+    if a.post:
+        return set_post(text, a.post)
     for key, val in (("bilibili", a.bilibili), ("xiaohongshu", a.xhs)):
         if not val:
             continue
@@ -167,6 +172,28 @@ def fill_links(text, a):
             text = pat.sub(f"{key}: {fm_value(val)}", text, count=1)
             filled.append(key)
     return text, filled
+
+
+def set_post(text, slug):
+    """有文章做母本：frontmatter 里补上 post:，去掉还空着的链接占位。已经填了的链接不动，由 main 提示用户挪走。"""
+    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    if not m:
+        return text, []
+    lines = [ln for ln in m.group(1).split("\n")
+             if not re.fullmatch(rf'({"|".join(LINK_FIELDS)}):[ \t]*(""|\'\')?[ \t]*', ln)]
+    done = []
+    if not any(re.match(r"post:", ln) for ln in lines):
+        at = next((i + 1 for i, ln in enumerate(lines) if ln.startswith("kind:")), len(lines))
+        lines.insert(at, f"post: {fm_value(slug)}")
+        done.append("post")
+    new = "---\n" + "\n".join(lines) + "\n---" + text[m.end():]
+    return new, done or (["post（去掉空着的链接占位）"] if new != text else [])
+
+
+def links_left(text):
+    """index.md 的 frontmatter 里还填着的平台链接字段。"""
+    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    return [k for k in LINK_FIELDS if m and re.search(rf'^{k}:[ \t]*[^\s"\']', m.group(1), re.M)]
 
 
 def same(a, b):
@@ -183,6 +210,7 @@ def main(argv=None):
     ap.add_argument("--title")
     ap.add_argument("--bilibili", help="BV 号或链接")
     ap.add_argument("--xhs", help="小红书链接")
+    ap.add_argument("--post", help="这一期另有文章做母本时填文章的 slug：记录里写 post:，平台链接留给那篇文章")
     ap.add_argument("--places", help="地点 id，逗号分隔（个人网站看板用，可不写）")
     ap.add_argument("--check", action="store_true", help="只列出会写什么")
     a = ap.parse_args(argv)
@@ -244,6 +272,14 @@ def main(argv=None):
         cfg["logbook"] = root
         with open(CONFIG, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
+    if a.post:
+        given = [f"{k}: {v}" for k, v in (("bilibili", a.bilibili), ("xiaohongshu", a.xhs)) if v]
+        if given:
+            print(f"  链接不写进这条记录，填到文章 {a.post} 的 frontmatter 里：{'；'.join(given)}")
+        with open(index, encoding="utf-8") as f:
+            left = links_left(f.read())
+        if left:
+            print(f"  index.md 里还填着 {'、'.join(left)}：挪到文章 {a.post} 里，再从这里删掉")
     if not publish_copy(work):
         print(f"  没有 {PUBLISH_COPY}：把平台上发的文字补进 index.md 正文")
     return 0

@@ -93,3 +93,28 @@ def test_archive_rejects_bad_date_and_slug(episode):
         archive.main(["--work", str(w), "--logbook", str(lb), "--slug", "x", "--date", "12-06"])
     with pytest.raises(SystemExit, match="slug"):
         archive.main(["--work", str(w), "--logbook", str(lb), "--slug", "标毅线", "--date", "2026-12-06"])
+
+
+def test_archive_with_post_points_at_the_article_and_keeps_links_out(episode, capsys):
+    w, lb = episode
+    assert run(w, lb, "--post", "biaoyi-line", "--bilibili", "BV1AQCgzhE3D") == 0
+    idx = (lb / "2026" / "2026-12-06-biaoyi-line" / "index.md").read_text(encoding="utf-8")
+    assert "kind: vlog\npost: biaoyi-line\n" in idx
+    assert "bilibili" not in idx and "xiaohongshu" not in idx
+    assert "填到文章 biaoyi-line 的 frontmatter 里：bilibili: BV1AQCgzhE3D" in capsys.readouterr().out
+
+
+def test_archive_post_on_existing_entry_adds_pointer_and_flags_filled_links(episode, capsys):
+    w, lb = episode
+    run(w, lb, "--bilibili", "BV1AQCgzhE3D")  # 先发平台：链接在记录里，小红书还空着
+    idx = lb / "2026" / "2026-12-06-biaoyi-line" / "index.md"
+    idx.write_text(idx.read_text(encoding="utf-8") + "\n我改过的简介\n", encoding="utf-8")
+    capsys.readouterr()
+    run(w, lb, "--post", "biaoyi-line")  # 后补文章
+    text = idx.read_text(encoding="utf-8")
+    assert "kind: vlog\npost: biaoyi-line\n" in text
+    assert "xiaohongshu" not in text  # 空占位去掉
+    assert "bilibili: BV1AQCgzhE3D" in text and "我改过的简介" in text  # 填过的不动，只提示
+    assert "还填着 bilibili" in capsys.readouterr().out
+    run(w, lb, "--post", "biaoyi-line")
+    assert text == idx.read_text(encoding="utf-8")
